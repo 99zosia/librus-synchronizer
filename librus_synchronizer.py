@@ -14,6 +14,34 @@ logger = logging.getLogger(__name__)
 
 TZ = ZoneInfo("Europe/Warsaw")
 
+# Google Calendar event colours: 1 Lawenda, 3 Winogrono, 9 Jagoda
+COLOR_RULES: list[tuple[str, tuple[str, ...]]] = [
+    ("9", ("nieobecno", "odwołane")),
+    ("1", ("zastępstwo",)),
+    (
+        "3",
+        (
+            "sprawdzian",
+            "kartkówk",
+            "praca klasowa",
+            "prace klasowe",
+            "test",
+            "dyktando",
+            "odpowied",
+            "prezentacj",
+            "projekt",
+        ),
+    ),
+]
+
+
+def color_for(summary: str) -> str | None:
+    text = summary.lower()
+    for color_id, keywords in COLOR_RULES:
+        if any(k in text for k in keywords):
+            return color_id
+    return None
+
 
 class LibrusSynchronizer:
     def __init__(self, librus_client: Client, calendar: GoogleCalendarWrapper):
@@ -125,12 +153,14 @@ class LibrusSynchronizer:
                         description=description,
                         start=times[0],
                         end=times[1],
+                        color_id=color_for(summary),
                     )
                 else:
                     gcsa_event = Event(
                         summary=summary,
                         description=description,
                         start=event_day,
+                        color_id=color_for(summary),
                     )
                 events.append(gcsa_event)
                 logger.info("Prepared event: %s", gcsa_event)
