@@ -1,19 +1,88 @@
 import logging
-from datetime import date, datetime
+import re
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from gcsa.event import Event
 from librus_apix.client import Client
 from librus_apix.schedule import get_schedule, schedule_detail
+from librus_apix.timetable import get_timetable
 
 from google_calendar_wrapper import GoogleCalendarWrapper
 
 logger = logging.getLogger(__name__)
+
+TZ = ZoneInfo("Europe/Warsaw")
 
 
 class LibrusSynchronizer:
     def __init__(self, librus_client: Client, calendar: GoogleCalendarWrapper):
         self.calendar = calendar
         self.librus_client = librus_client
+        self._lesson_hours: dict[int, tuple[str, str]] | None = None
+
+    @staticmethod
+    def _parse_hhmm(value) -> tuple[int, int] | None:
+        match = re.search(r"(\d{1,2}):(\d{2})", str(value or ""))
+        if not match:
+            return None
+        return int(match.group(1)), int(match.group(2))
+
+    def _get_lesson_hours(self) -> dict[int, tuple[str, str]]:
+        """Map lesson number -> (start, end), read from the Librus timetable.
+
+        Looks at the current week and a few following ones (in case the
+        current week is a holiday). Returns an empty dict on failure, in
+        which case all events stay all-day.
+        """
+        if self._lesson_hours is not None:
+            return self._lesson_hours
+        hours: dict[int, tuple[str, str]] = {}
+        today = datetime.combine(datetime.now(TZ).date(), datetime.min.time())
+        monday = today - timedelta(days=today.weekday())
+        for week in range(4):
+            try:
+                timetable = get_timetable(
+                    self.librus_client, monday + timedelta(weeks=week)
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Unable to fetch timetable: %s", exc)
+                continue
+            for day in timetable:
+                for period in day:
+                    start = self._parse_hhmm(period.date_from)
+                    end = self._parse_hhmm(period.date_to)
+                    if start and end and period.number not in hours:
+                        hours[period.number] = (period.date_from, period.date_to)
+            if hours:
+                break
+        logger.info("Lesson hours from timetable: %s", hours)
+        self._lesson_hours = hours
+        return hours
+
+    def _event_times(self, librus_event, day: date):
+        """Return (start, end) datetimes for an event tied to a lesson,
+        or None if the event should stay an all-day event."""
+        start = end = None
+        number = getattr(librus_event, "number", None)
+        if isinstance(number, int):
+            lesson = self._get_lesson_hours().get(number)
+            if lesson:
+                start = self._parse_hhmm(lesson[0])
+                end = self._parse_hhmm(lesson[1])
+        if start is None:
+            start = self._parse_hhmm(getattr(librus_event, "hour", None))
+            if start is not None:
+                end_dt = datetime.combine(day, datetime.min.time()) + timedelta(
+                    hours=start[0], minutes=start[1] + 45
+                )
+                end = (end_dt.hour, end_dt.minute)
+        if start is None or end is None:
+            return None
+        return (
+            datetime(day.year, day.month, day.day, *start, tzinfo=TZ),
+            datetime(day.year, day.month, day.day, *end, tzinfo=TZ),
+        )
 
     def get_events_for_month(self, month: str, year: str) -> list[Event]:
         """Build and return a list of `gcsa.event.Event` objects for the
@@ -47,11 +116,22 @@ class LibrusSynchronizer:
                     )
                     continue
 
-                gcsa_event = Event(
-                    summary=f"{librus_event.title}: {librus_event.subject}",
-                    description=description,
-                    start=date(year_int, month_int, day_int),
-                )
+                event_day = date(year_int, month_int, day_int)
+                times = self._event_times(librus_event, event_day)
+                summary = f"{librus_event.title}: {librus_event.subject}"
+                if times:
+                    gcsa_event = Event(
+                        summary=summary,
+                        description=description,
+                        start=times[0],
+                        end=times[1],
+                    )
+                else:
+                    gcsa_event = Event(
+                        summary=summary,
+                        description=description,
+                        start=event_day,
+                    )
                 events.append(gcsa_event)
                 logger.info("Prepared event: %s", gcsa_event)
 
