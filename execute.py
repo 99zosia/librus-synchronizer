@@ -35,10 +35,17 @@ def main():
     calendar = GoogleCalendarWrapper(
         calendar_id=str(os.getenv("CALENDAR_ID")),
     )
+    tests_calendar_id = os.getenv("TESTS_CALENDAR_ID")
+    tests_calendar = (
+        GoogleCalendarWrapper(calendar_id=tests_calendar_id)
+        if tests_calendar_id
+        else None
+    )
     client.token = _token
     librus_synchronizer = LibrusSynchronizer(
         librus_client=client,
         calendar=calendar,
+        tests_calendar=tests_calendar,
     )
     today = date.today()
     next_month = today + relativedelta(months=1)
