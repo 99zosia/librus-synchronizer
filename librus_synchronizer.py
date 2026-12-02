@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 TZ = ZoneInfo("Europe/Warsaw")
 
 # Google Calendar event colours: 1 Lawenda, 3 Winogrono, 9 Jagoda
+TESTS_COLOR = "3"
 COLOR_RULES: list[tuple[str, tuple[str, ...]]] = [
     ("9", ("nieobecno", "odwołane")),
     ("1", ("zastępstwo",)),
@@ -44,8 +45,14 @@ def color_for(summary: str) -> str | None:
 
 
 class LibrusSynchronizer:
-    def __init__(self, librus_client: Client, calendar: GoogleCalendarWrapper):
+    def __init__(
+        self,
+        librus_client: Client,
+        calendar: GoogleCalendarWrapper,
+        tests_calendar: GoogleCalendarWrapper | None = None,
+    ):
         self.calendar = calendar
+        self.tests_calendar = tests_calendar
         self.librus_client = librus_client
         self._lesson_hours: dict[int, tuple[str, str]] | None = None
 
@@ -207,10 +214,16 @@ class LibrusSynchronizer:
         start_date = datetime(int(year), int(month), 1)
         logger.info("Cleaning up calendar starting from %s", start_date.isoformat())
         self.calendar.cleanup_calendar(start_date)
+        if self.tests_calendar is not None:
+            self.tests_calendar.cleanup_calendar(start_date)
 
         for event in events:
+            # tests, quizzes, presentations go to the separate tests calendar
+            target = self.calendar
+            if self.tests_calendar is not None and event.color_id == TESTS_COLOR:
+                target = self.tests_calendar
             try:
-                self.calendar.add_event(event)
+                target.add_event(event)
                 logger.info("Event added to calendar: %s", event)
             except Exception:
                 logger.exception("Failed to add event to calendar: %s", event)
