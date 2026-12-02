@@ -23,4 +23,5 @@ jobs:
           LIBRUS_USERNAME: ${{ secrets.LIBRUS_USERNAME }}
           LIBRUS_PASSWORD: ${{ secrets.LIBRUS_PASSWORD }}
           CALENDAR_ID: ${{ secrets.CALENDAR_ID }}
+          TESTS_CALENDAR_ID: ${{ secrets.TESTS_CALENDAR_ID }}
           G_SERVICE_ACCOUNT_JSON: ${{ secrets.G_SERVICE_ACCOUNT_JSON }}
