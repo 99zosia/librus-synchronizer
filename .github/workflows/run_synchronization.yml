@@ -24,4 +24,6 @@ jobs:
           LIBRUS_PASSWORD: ${{ secrets.LIBRUS_PASSWORD }}
           CALENDAR_ID: ${{ secrets.CALENDAR_ID }}
           TESTS_CALENDAR_ID: ${{ secrets.TESTS_CALENDAR_ID }}
+          HOMEWORK_CALENDAR_ID: ${{ secrets.HOMEWORK_CALENDAR_ID }}
+          MESSAGES_CALENDAR_ID: ${{ secrets.MESSAGES_CALENDAR_ID }}
           G_SERVICE_ACCOUNT_JSON: ${{ secrets.G_SERVICE_ACCOUNT_JSON }}
