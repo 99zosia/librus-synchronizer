@@ -161,6 +161,7 @@ class LibrusSynchronizer:
                         start=times[0],
                         end=times[1],
                         color_id=color_for(summary),
+                        default_reminders=True,
                     )
                 else:
                     gcsa_event = Event(
@@ -168,6 +169,7 @@ class LibrusSynchronizer:
                         description=description,
                         start=event_day,
                         color_id=color_for(summary),
+                        default_reminders=True,
                     )
                 events.append(gcsa_event)
                 logger.info("Prepared event: %s", gcsa_event)
@@ -201,29 +203,27 @@ class LibrusSynchronizer:
             )
             return librus_event.data.get("Opis", "")
 
-    def fill_calendar(self, month: str, year: str) -> None:
-        """Generate events for the month, clean up calendar and add them.
+    def sync_schedule(self, months: list[tuple[str, str]]) -> None:
+        """Synchronize the schedule for the given (month, year) pairs.
 
-        This method now prepares the event collection first (so callers can
-        inspect it), then performs the calendar cleanup and adds events.
+        All events are fetched from Librus first; the calendars are touched
+        only afterwards, and only where something changed.
         """
-        logger.info("Preparing events for calendar for %s-%s", month, year)
-        events = self.get_events_for_month(month, year)
+        events: list[Event] = []
+        for month, year in months:
+            logger.info("Preparing events for calendar for %s-%s", month, year)
+            events.extend(self.get_events_for_month(month, year))
 
-        # cleanup for the month start
-        start_date = datetime(int(year), int(month), 1)
-        logger.info("Cleaning up calendar starting from %s", start_date.isoformat())
-        self.calendar.cleanup_calendar(start_date)
-        if self.tests_calendar is not None:
-            self.tests_calendar.cleanup_calendar(start_date)
+        first_month, first_year = months[0]
+        start_date = datetime(int(first_year), int(first_month), 1, tzinfo=TZ)
 
-        for event in events:
-            # tests, quizzes, presentations go to the separate tests calendar
-            target = self.calendar
-            if self.tests_calendar is not None and event.color_id == TESTS_COLOR:
-                target = self.tests_calendar
-            try:
-                target.add_event(event)
-                logger.info("Event added to calendar: %s", event)
-            except Exception:
-                logger.exception("Failed to add event to calendar: %s", event)
+        if self.tests_calendar is None:
+            self.calendar.sync(events, start_date)
+            return
+        if not events:
+            logger.warning("Librus returned no events at all; skipping sync")
+            return
+        tests = [e for e in events if e.color_id == TESTS_COLOR]
+        others = [e for e in events if e.color_id != TESTS_COLOR]
+        self.calendar.sync(others, start_date)
+        self.tests_calendar.sync(tests, start_date, allow_empty=True)
